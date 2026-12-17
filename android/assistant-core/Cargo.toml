@@ -13,7 +13,7 @@ crate-type = ["cdylib", "rlib"]
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
 jni = { version = "0.21.1", default-features = false }
 md-5 = "0.10"
-parking_lot = "0.12"
+parking_lot = "0.13"
 regex = "1"
 rusqlite = { version = "0.32", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
