@@ -1,0 +1,60 @@
+// Builds the Rust assistant-core crate for Android ABIs via NDK r28c and packages
+// libassistant_core.so into jniLibs with 16 KiB ELF page alignment.
+def local = new Properties()
+def settingsFile = rootProject.file('local.properties')
+if (settingsFile.exists()) settingsFile.withInputStream { local.load(it) }
+def ndk = local.getProperty('audio.ndk') ?: System.getenv('ANDROID_NDK_HOME') ?:
+        new File(android.sdkDirectory, 'ndk/28.2.13676358').path
+def os = System.getProperty('os.name').toLowerCase(Locale.ROOT)
+def windows = os.startsWith('windows')
+def host = windows ? 'windows' : os.startsWith('mac') ? 'darwin' : 'linux'
+def binDir = file("${ndk}/toolchains/llvm/prebuilt/${host}-x86_64/bin")
+def clang = new File(binDir, 'clang' + (windows ? '.exe' : ''))
+def llvmAr = new File(binDir, 'llvm-ar' + (windows ? '.exe' : ''))
+def crate = rootProject.file('assistant-core')
+def output = layout.buildDirectory.dir('generated/coreJni')
+android.sourceSets.main.jniLibs.srcDir(output)
+
+def targets = ['arm64-v8a': 'aarch64-linux-android', 'x86_64': 'x86_64-linux-android']
+def buildCore = tasks.register('buildAssistantCore', Exec) {
+    workingDir crate
+    inputs.files(fileTree(crate) { include 'src/**', 'Cargo.*', 'rust-toolchain.toml' })
+    inputs.property('targets', targets)
+    inputs.property('linker', clang.path)
+    inputs.file(new File(ndk, 'source.properties')).optional()
+    outputs.dir(output)
+    def argsList = ['build', '--locked', '--release', '--target-dir', new File(crate, 'target').path]
+    ['CARGO_HOME', 'RUSTUP_HOME'].each { name ->
+        if (local.getProperty(name)) environment name, local.getProperty(name)
+    }
+    def cargo = local.getProperty('audio.cargo') ?: 'cargo'
+    if (local.getProperty('audio.cargo')) {
+        environment 'RUSTC', new File(file(cargo).parentFile, windows ? 'rustc.exe' : 'rustc').path
+    }
+    targets.each { abi, triple ->
+        def under = triple.replace('-', '_')
+        def prefix = 'CARGO_TARGET_' + under.toUpperCase(Locale.ROOT)
+        def targetCc = new File(binDir, "${triple}26-clang" + (windows ? '.cmd' : ''))
+        environment "CC_${under}", targetCc.path
+        environment "AR_${under}", llvmAr.path
+        environment prefix + '_LINKER', clang.path
+        environment prefix + '_RUSTFLAGS', "-C link-arg=--target=${triple}26 -C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,--no-undefined"
+        argsList.addAll(['--target', triple])
+    }
+    commandLine([cargo] + argsList)
+    doFirst {
+        if (!clang.isFile()) throw new GradleException('Install NDK r28c or set ANDROID_NDK_HOME.')
+        if (!file('memory/assets/potion/weights.bin').isFile() || !file('memory/assets/potion/vocab.txt').isFile()) {
+            throw new GradleException('Run python prepare_memory.py in android before building.')
+        }
+    }
+    doLast {
+        targets.each { abi, triple ->
+            copy {
+                from new File(crate, "target/${triple}/release/libassistant_core.so")
+                into output.get().dir(abi)
+            }
+        }
+    }
+}
+tasks.named('preBuild').configure { dependsOn buildCore }

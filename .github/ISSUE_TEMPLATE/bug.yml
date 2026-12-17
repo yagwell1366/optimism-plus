@@ -1,0 +1,34 @@
+name: Bug report
+description: Report reproducible behavior with synthetic data.
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For security problems, follow SECURITY.md and keep details private.
+        Remove keys, personal conversations, recordings, private URLs and device IDs.
+  - type: input
+    id: version
+    attributes:
+      label: Revision and environment
+      placeholder: Commit or tag, Android version, device or emulator and ABI
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce it?
+      description: Include the relevant settings and a made-up example. Mention whether this reproduces in an isolated build.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Redacted error or screenshot
+      description: Use a short excerpt with no account details or personal content.
