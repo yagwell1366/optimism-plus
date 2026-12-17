@@ -1,0 +1,56 @@
+name: Checks
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.11"
+      - name: Check source, docs and wrapper
+        run: python3 scripts/check_repo.py
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
+      - name: Install Android and Rust targets
+        run: |
+          sdkmanager "platforms;android-34" "build-tools;34.0.0" "ndk;28.2.13676358"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          rustup toolchain install 1.90.0 --profile minimal --component clippy,rustfmt --target aarch64-linux-android,x86_64-linux-android
+      - name: Prepare verified assets
+        run: |
+          python3 android/prepare_memory.py
+          python3 android/prepare_voice.py
+      - name: Check both Rust libraries
+        run: |
+          for crate in android/assistant-core android/native-audio; do
+            (
+              cd "$crate"
+              cargo fmt --check
+              cargo clippy --locked --all-targets -- -D warnings
+              cargo test --locked
+            )
+          done
+          cd android/native-audio
+          cargo build --release --locked
+      - name: Run Android unit tests, lint and both builds
+        working-directory: android
+        run: bash gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug assembleRelease
+      - name: Exercise Kotlin and Rust audio through JNI
+        working-directory: android
+        run: java -Xcheck:jni -Djava.library.path=native-audio/target/release -cp app/build/tmp/kotlin-classes/debug native-audio/tests/AudioSmoke.java

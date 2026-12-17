@@ -1,0 +1,6 @@
+<resources>
+    <style name="Theme.OptimismPlus" parent="Base.Theme.OptimismPlus">
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:navigationBarColor">#FFFBF1</item>
+    </style>
+</resources>

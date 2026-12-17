@@ -1,0 +1,7 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp"
+    android:viewportWidth="48" android:viewportHeight="48">
+    <path android:name="ink" android:fillColor="#282720" android:pathData="M5,11 L13,5 H40 V37 L33,44 H6 Q4,44 4,41 V14 Q4,12 5,11 Z" />
+    <path android:name="paper" android:fillColor="#D8C9B0" android:pathData="M8,11 L14,7 H37 L33,11 Z M35,14 L38,10 V35 L35,39 Z M10,13 L11,13 L11,42 H10 Z M5,17 H13 V19 H5 Z M5,26 H13 V28 H5 Z M5,35 H13 V37 H5 Z M22,16 H30 V33 H22 Z" />
+    <path android:name="seal" android:fillColor="#903F30" android:pathData="M25,18 H27 V26 H25 Z M24,28 H28 V31 H24 Z" />
+</vector>

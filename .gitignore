@@ -1,0 +1,72 @@
+# Local settings and credentials
+.env
+.env.*
+!.env.example
+**/local.properties
+**/google-services.json
+*firebase*.json
+*service-account*.json
+*service_account*.json
+**/secrets/
+*.pem
+*.p12
+*.pfx
+*.der
+*.jceks
+*.key
+*.keystore
+*.jks
+keystore.properties
+signing.properties
+
+# User content and local databases
+/data/
+*.db
+*.db-*
+*.sqlite*
+*.log
+*.wav
+*.pcm
+*.m4a
+*.hprof
+*.trace
+
+# Android / Gradle
+.gradle/
+.kotlin/
+build/
+.cxx/
+.externalNativeBuild/
+captures/
+*.apk
+*.aab
+*.apks
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+.coverage
+htmlcov/
+
+# Editor and OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+/android/design/legacy/
+/android/app/voice/
+/android/.voice-cache/
+
+# Cargo produces separate host and Android builds in each crate.
+/android/*/target/
+
+/android/app/memory/
+/android/.memory-cache/

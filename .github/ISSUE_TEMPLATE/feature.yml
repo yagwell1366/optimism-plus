@@ -1,0 +1,23 @@
+name: Feature request
+description: Suggest a change to an everyday workflow.
+title: "[Feature] "
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What are you trying to accomplish?
+      description: Use an example with fictional data.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What would success look like?
+      description: Describe the smallest useful change and any current workaround.
+    validations:
+      required: true
+  - type: textarea
+    id: tradeoffs
+    attributes:
+      label: Constraints
+      description: Consider network use, permissions, accessibility, battery and offline behavior.

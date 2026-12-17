@@ -1,0 +1,10 @@
+<resources>
+    <style name="Base.Theme.OptimismPlus" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F6F1E5</item>
+        <item name="android:colorAccent">#903F30</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:statusBarColor">#D8C9B0</item>
+        <item name="android:navigationBarColor">#282720</item>
+    </style>
+    <style name="Theme.OptimismPlus" parent="Base.Theme.OptimismPlus" />
+</resources>
