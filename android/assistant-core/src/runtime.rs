@@ -40,6 +40,7 @@ pub struct AssistantRuntime {
     pub scheduler: Arc<SchedulerStore>,
     pub transport: Arc<dyn LlmTransport>,
     pub catalog: Arc<CatalogCache>,
+    image_dir: PathBuf,
     next_stream_id: AtomicU64,
     streams: Mutex<HashMap<u64, Arc<ActiveStream>>>,
 }
@@ -89,6 +90,7 @@ impl AssistantRuntime {
             scheduler,
             transport,
             catalog: Arc::new(CatalogCache::new()),
+            image_dir: data_dir.join("outbox"),
             next_stream_id: AtomicU64::new(1),
             streams: Mutex::new(HashMap::new()),
         }))
@@ -103,6 +105,7 @@ impl AssistantRuntime {
             scheduler: &self.scheduler,
             transport: &self.transport,
             catalog: &self.catalog,
+            image_dir: &self.image_dir,
         }
     }
 

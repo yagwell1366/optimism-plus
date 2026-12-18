@@ -49,7 +49,7 @@ import org.json.JSONObject
 data class ChatBubble(
     val role: String,
     val content: String,
-    val imagePath: String? = null
+    val imagePreview: android.graphics.Bitmap? = null
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -68,7 +68,7 @@ fun ChatScreen(modifier: Modifier = Modifier, isActiveTab: Boolean = true) {
     var showSessionList by remember { mutableStateOf(false) }
     var inputText by remember { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(false) }
-    var selectedImagePath by remember { mutableStateOf<String?>(null) }
+    var selectedImage by remember { mutableStateOf<Attachment.Image?>(null) }
     var selectedMdContent by remember { mutableStateOf<String?>(null) }
     var selectedMdName by remember { mutableStateOf<String?>(null) }
     var agentJob by remember { mutableStateOf<Job?>(null) }
@@ -136,13 +136,17 @@ fun ChatScreen(modifier: Modifier = Modifier, isActiveTab: Boolean = true) {
     var pickerModel by remember { mutableStateOf<ProviderModel?>(null) }
 
     fun clearImage() {
-        selectedImagePath?.let { File(it).delete() }
-        selectedImagePath = null
+        selectedImage?.file?.delete()
+        selectedImage = null
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { selectedImage?.file?.delete() }
     }
 
     fun resetAttachments() {
         pickerModel = null
-        if (selectedImagePath != null || selectedMdContent != null) {
+        if (selectedImage != null || selectedMdContent != null) {
             clearImage()
             selectedMdContent = null
             selectedMdName = null
@@ -151,20 +155,29 @@ fun ChatScreen(modifier: Modifier = Modifier, isActiveTab: Boolean = true) {
     }
 
     val attachPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        val model = pickerModel
-        if (uri != null && model != null) {
+        if (uri != null) {
+            val revision = modelRevision to workspaceRevision
             checkingAttachment = true
             scope.launch {
+                var pending: Attachment.Image? = null
                 try {
-                    val item = withContext(Dispatchers.IO) { context.readAttachment(uri, model) }
-                    if (model !== pickerModel) {
-                        if (item is Attachment.Image) File(item.path).delete()
-                        return@launch
+                    // Android can recreate the activity while the system picker is open.
+                    // In that case verify the active model again before reading the URI.
+                    val model = pickerModel ?: withContext(Dispatchers.IO) {
+                        AssistantClient.getProviderModels(activeKey).find { it.id == selectedModel }
                     }
+                    requireNotNull(model) { "Couldn’t verify attachment support for this model." }
+                    if (revision != (modelRevision to workspaceRevision)) return@launch
+                    pickerModel = model
+                    val item = withContext(Dispatchers.IO) {
+                        context.readAttachment(uri, model).also { pending = it as? Attachment.Image }
+                    }
+                    if (model !== pickerModel || revision != (modelRevision to workspaceRevision)) return@launch
                     when (item) {
                         is Attachment.Image -> {
                             clearImage()
-                            selectedImagePath = item.path
+                            selectedImage = item
+                            pending = null
                         }
                         is Attachment.Document -> {
                             selectedMdName = item.name
@@ -177,6 +190,8 @@ fun ChatScreen(modifier: Modifier = Modifier, isActiveTab: Boolean = true) {
                     val message = (e as? IllegalArgumentException)?.message ?: "Could not open this file."
                     Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                 } finally {
+                    // Cancellation can happen between finishing the IO and returning to Compose.
+                    pending?.file?.delete()
                     checkingAttachment = false
                 }
             }
@@ -200,7 +215,7 @@ fun ChatScreen(modifier: Modifier = Modifier, isActiveTab: Boolean = true) {
                     Toast.makeText(context, "Couldn’t verify attachment support for this model.", Toast.LENGTH_SHORT).show()
                     return@launch
                 }
-                if (selectedImagePath != null && !model.supportsImages) {
+                if (selectedImage != null && !model.supportsImages) {
                     clearImage()
                     Toast.makeText(context, "Image removed. This model accepts text only.", Toast.LENGTH_SHORT).show()
                 }
@@ -236,12 +251,12 @@ fun ChatScreen(modifier: Modifier = Modifier, isActiveTab: Boolean = true) {
         )
     }
 
-    fun sendMessage(text: String, imagePath: String?, mdContent: String? = null, mdName: String? = null) {
-        if (text.isBlank() && imagePath == null && mdContent == null) {
+    fun sendMessage(text: String, image: Attachment.Image?, mdContent: String? = null, mdName: String? = null) {
+        if (text.isBlank() && image == null && mdContent == null) {
             android.util.Log.d("ChatScreen", "early return: blank text + no image + no md")
             return
         }
-        if (imagePath != null && pickerModel?.supportsImages != true) return
+        if (image != null && pickerModel?.supportsImages != true) return
         if (mdContent != null && pickerModel?.supportsText != true) return
         if (!activeKey.isConfigured() || isLoading || checkingAttachment) {
             return
@@ -253,10 +268,11 @@ fun ChatScreen(modifier: Modifier = Modifier, isActiveTab: Boolean = true) {
 
         val userMsg = when {
             mdContent != null -> text.ifBlank { "Please read this file and discuss it with me." }
-            imagePath != null -> text.ifBlank { "What's in this image?" }
+            image != null -> text.ifBlank { "What's in this image?" }
             else -> text
         }
-        val trimmedMessages = (messages + ChatBubble("user", userMsg, imagePath)).takeLast(25)
+        val userBubble = ChatBubble("user", userMsg, image?.preview)
+        val trimmedMessages = (messages + userBubble).takeLast(25)
         val newTitle = if (session.title == "New Chat") {
             if (userMsg.length > 40) userMsg.take(40) + "..." else userMsg
         } else {
@@ -268,13 +284,12 @@ fun ChatScreen(modifier: Modifier = Modifier, isActiveTab: Boolean = true) {
             updatedAt = System.currentTimeMillis()
         )
         val sessionId = session.id
-        val userBubble = ChatBubble("user", userMsg, imagePath)
         scope.launch(Dispatchers.IO) {
             ChatSessionManager.saveSession(context, session.copy(title = newTitle, updatedAt = System.currentTimeMillis()))
             ChatSessionManager.appendMessages(context, sessionId, listOf(userBubble))
         }
         inputText = ""
-        selectedImagePath = null
+        selectedImage = null
         selectedMdContent = null
         selectedMdName = null
         isLoading = true
@@ -292,7 +307,7 @@ fun ChatScreen(modifier: Modifier = Modifier, isActiveTab: Boolean = true) {
                 try {
                     runAgentLoopStream(
                         context, userMsg, activeKey, conversationHistory,
-                        selectedModel, imagePath, mdContent, mdName,
+                        selectedModel, image?.file?.name, mdContent, mdName,
                         onChunk = { chunk ->
                             if (streamingText.isNotEmpty() && chunk.isNotEmpty()) {
                                 val lastChar = streamingText.last()
@@ -328,7 +343,7 @@ fun ChatScreen(modifier: Modifier = Modifier, isActiveTab: Boolean = true) {
                     ChatSessionManager.createNewSession(context)
                 }
                 if (newSession != null) {
-                    val newMsgs = listOf(ChatBubble("user", userMsg), ChatBubble("assistant", displayResult))
+                    val newMsgs = listOf(userBubble, ChatBubble("assistant", displayResult))
                     currentSession = newSession.copy(
                         messages = newMsgs,
                         title = if (userMsg.length > 40) userMsg.take(40) + "..." else userMsg,
@@ -356,6 +371,9 @@ fun ChatScreen(modifier: Modifier = Modifier, isActiveTab: Boolean = true) {
                     ChatSessionManager.appendMessages(context, sessId, listOf(assistantBubble))
                 }
             }
+        }.also { job ->
+            // Tool continuations may still need the original. The bubble only holds its preview.
+            if (image != null) job.invokeOnCompletion { image.file.delete() }
         }
     }
 
@@ -460,11 +478,12 @@ fun ChatScreen(modifier: Modifier = Modifier, isActiveTab: Boolean = true) {
             text = inputText,
             onTextChange = { inputText = it },
             onSend = {
-                if ((inputText.isNotBlank() || selectedImagePath != null || selectedMdContent != null) && activeKey.isConfigured() && !isLoading) {
-                    sendMessage(inputText, selectedImagePath, selectedMdContent, selectedMdName)
+                if ((inputText.isNotBlank() || selectedImage != null || selectedMdContent != null) && activeKey.isConfigured() && !isLoading) {
+                    sendMessage(inputText, selectedImage, selectedMdContent, selectedMdName)
                 }
             },
-            enabled = !checkingAttachment && !isLoading && (inputText.isNotBlank() || selectedImagePath != null || selectedMdContent != null) && activeKey.isConfigured(),
+            enabled = !checkingAttachment && !isLoading && !isRecording && !isTranscribing &&
+                (inputText.isNotBlank() || selectedImage != null || selectedMdContent != null) && activeKey.isConfigured(),
             isLoading = isLoading,
             onStop = {
                 agentJob?.cancel()
@@ -472,7 +491,7 @@ fun ChatScreen(modifier: Modifier = Modifier, isActiveTab: Boolean = true) {
                 isLoading = false
                 streamingText = ""
             },
-            imagePath = selectedImagePath,
+            imagePreview = selectedImage?.preview,
             checkingAttachment = checkingAttachment,
             onPickAttachment = ::pickAttachment,
             onClearImage = ::clearImage,
@@ -500,15 +519,19 @@ fun ChatScreen(modifier: Modifier = Modifier, isActiveTab: Boolean = true) {
                                 try {
                                     val json = JSONObject(result)
                                     if (json.has("error")) {
-                                        inputText = "[Transcription failed: ${json.getString("error")}]"
+                                        Toast.makeText(context, "Couldn't transcribe. Try again.", Toast.LENGTH_SHORT).show()
                                     } else {
                                         val transcribed = json.getString("text")
                                         if (transcribed.isNotBlank()) {
-                                            sendMessage(transcribed, null)
+                                            if (selectedImage != null || selectedMdContent != null || inputText.isNotBlank() || checkingAttachment) {
+                                                inputText = listOf(inputText, transcribed).filter { it.isNotBlank() }.joinToString(" ")
+                                            } else {
+                                                sendMessage(transcribed, null)
+                                            }
                                         }
                                     }
                                 } catch (_: Exception) {
-                                    inputText = "[Transcription failed]"
+                                    Toast.makeText(context, "Couldn't transcribe. Try again.", Toast.LENGTH_SHORT).show()
                                 }
                                 File(audioPath).delete()
                             }

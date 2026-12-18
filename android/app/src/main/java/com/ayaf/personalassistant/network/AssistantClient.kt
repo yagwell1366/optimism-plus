@@ -20,19 +20,6 @@ object AssistantClient {
         DeviceAssistant.cancel()
     }
 
-    private fun encodeImage(path: String): String {
-        val file = File(path)
-        require(file.length() in 1..8_388_608L) { "Choose an image up to 8 MiB." }
-        val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        android.graphics.BitmapFactory.decodeFile(path, options)
-        val mime = options.outMimeType
-        require(mime in setOf("image/jpeg", "image/png", "image/webp", "image/gif")) {
-            "Choose a JPEG, PNG, WebP or GIF image."
-        }
-        val data = android.util.Base64.encodeToString(file.readBytes(), android.util.Base64.NO_WRAP)
-        return "data:$mime;base64,$data"
-    }
-
     private fun parseAgentResult(json: JSONObject): AgentResult {
         val type = json.getString("type")
         return when (type) {
@@ -263,7 +250,7 @@ object AssistantClient {
         toolResults: String = "",
         model: String,
         assistantMessage: String = "",
-        imagePath: String? = null,
+        imageId: String? = null,
         perception: String = "",
         mdContent: String = "",
         mdName: String = "",
@@ -287,7 +274,7 @@ object AssistantClient {
                 put("tool_results", toolResults)
                 put("model", model)
                 put("assistant_message", assistantMessage)
-                put("image_data", imagePath?.let(::encodeImage) ?: "")
+                imageId?.let { put("image_id", it) }
                 put("perception", perception)
                 put("md_content", mdContent)
                 put("md_name", mdName)
@@ -316,7 +303,7 @@ object AssistantClient {
         toolResults: String = "",
         model: String,
         assistantMessage: String = "",
-        imagePath: String? = null,
+        imageId: String? = null,
         perception: String = "",
         mdContent: String = "",
         mdName: String = "",
@@ -339,7 +326,7 @@ object AssistantClient {
             put("tool_results", toolResults)
             put("model", model)
             put("assistant_message", assistantMessage)
-            put("image_data", imagePath?.let(::encodeImage) ?: "")
+            imageId?.let { put("image_id", it) }
             put("perception", perception)
             put("md_content", mdContent)
             put("md_name", mdName)

@@ -38,6 +38,10 @@ The endpoint can be a remote API or a compatible model server you run on the pho
 3. The [Rust agent](../android/assistant-core/src/agent/) assembles context and tools. The [provider client](../android/assistant-core/src/llm/) handles catalog capabilities and streaming requests. [Storage](../android/assistant-core/src/storage/) and [memory](../android/assistant-core/src/memory/) persist changes.
 4. [CheckInJob](../android/app/src/main/java/com/ayaf/personalassistant/memory/CheckInJob.kt) asks the [scheduler](../android/assistant-core/src/storage/scheduler.rs) for eligible work. Saved timed reminders use local text. Flexible reviews can use a model. A task revision protects against stale notification actions.
 
+## Image attachments
+
+Android checks the model's input types and decodes one [bounded preview](../android/app/src/main/java/com/ayaf/personalassistant/ui/chat/ImagePreview.kt) off the UI thread. The chat request passes only a random image ID across JNI. After checking model capabilities, [the Rust encoder](../android/assistant-core/src/agent/image.rs) reads the corresponding private file and streams its bytes into a base64 data URL. The selected image stays available for tool calls during that turn.
+
 ## Follow a voice turn
 
 [Android audio](../android/app/src/main/java/com/ayaf/personalassistant/voice/audio/) captures audio and manages playback. [Rust audio](../android/native-audio/src/) converts samples, detects speech boundaries and segments streaming replies. Sherpa-ONNX handles local recognition and Piper synthesis. The [overlay](../android/app/src/main/java/com/ayaf/personalassistant/voice/VoiceAssistantOverlayService.kt) shares conversation and goal state with the app.

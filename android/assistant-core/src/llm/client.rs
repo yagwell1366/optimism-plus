@@ -136,7 +136,7 @@ impl LlmTransport for HttpLlmTransport {
     ) -> Result<Value> {
         let req = apply_headers(self.short_agent.post(url), api_key, provider, false);
         let resp = req
-            .send_json(payload.clone())
+            .send_json(payload)
             .map_err(|e| CoreError::Upstream(format!("Embedding request failed: {e}")))?;
         let val: Value = resp
             .into_json()
@@ -161,7 +161,7 @@ impl LlmTransport for HttpLlmTransport {
                 config.provider,
                 false,
             );
-            match req.send_json(payload.clone()) {
+            match req.send_json(payload) {
                 Ok(resp) => {
                     return resp
                         .into_json::<Value>()
@@ -219,7 +219,7 @@ impl LlmTransport for HttpLlmTransport {
                 true,
             );
 
-            match req.send_json(payload.clone()) {
+            match req.send_json(payload) {
                 Ok(resp) => {
                     let reader = BufReader::new(resp.into_reader());
                     let mut transport_err: Option<TransportError> = None;

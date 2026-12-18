@@ -920,6 +920,16 @@ mod tests {
             assert!(rt.request("POST", "/v2/chat", &bad.to_string()).is_err());
         }
 
+        // A local attachment must pass the same model check before any file is opened.
+        let blocked = json!({
+            "provider": "openrouter", "model": "chat", "api_key": "k1",
+            "image_id": uuid::Uuid::new_v4(),
+        });
+        let err = rt
+            .request("POST", "/v2/chat", &blocked.to_string())
+            .unwrap_err();
+        assert!(matches!(err, CoreError::Validation(msg) if msg.contains("model that supports")));
+
         // Heartbeat injects schedule_routines + perception + custom identity.
         rt.memory
             .add_fact(

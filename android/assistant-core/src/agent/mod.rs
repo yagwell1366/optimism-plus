@@ -1,5 +1,6 @@
 pub mod compaction;
 pub mod context;
+mod image;
 pub mod prompts;
 pub mod tool_exec;
 pub mod tools;
@@ -62,6 +63,8 @@ pub struct ChatRequest {
     pub assistant_message: String,
     #[serde(default)]
     pub image_data: String,
+    #[serde(default)]
+    pub image_id: Option<uuid::Uuid>,
     #[serde(default)]
     pub perception: String,
     #[serde(default)]
@@ -147,6 +150,7 @@ pub struct HeartbeatRequest {
 }
 
 pub struct AgentDeps<'a> {
+    pub image_dir: &'a std::path::Path,
     pub memory: &'a Arc<MemoryEngine>,
     pub sessions: &'a Arc<SessionsStore>,
     pub goals: &'a Arc<GoalsStore>,
@@ -165,7 +169,10 @@ fn image_data_re() -> &'static Regex {
 
 pub fn validate_chat_request(deps: &AgentDeps<'_>, req: &ChatRequest) -> Result<LlmConfig> {
     let cfg = LlmConfig::resolve(&req.provider, &req.device_base, &req.model, &req.api_key)?;
-    if req.image_data.len() > MAX_IMAGE_DATA_LEN || !image_data_re().is_match(&req.image_data) {
+    if req.image_data.len() > MAX_IMAGE_DATA_LEN
+        || (req.image_id.is_some() && !req.image_data.is_empty())
+        || !image_data_re().is_match(&req.image_data)
+    {
         return Err(CoreError::Validation("Invalid image attachment".into()));
     }
     if req.md_content.len() > MAX_MD_BYTES || req.md_content.contains('\0') {
@@ -173,7 +180,8 @@ pub fn validate_chat_request(deps: &AgentDeps<'_>, req: &ChatRequest) -> Result<
             "Choose a UTF-8 text file up to 128 KiB".into(),
         ));
     }
-    if !req.image_data.is_empty() || !req.md_content.is_empty() {
+    let has_image = req.image_id.is_some() || !req.image_data.is_empty();
+    if has_image || !req.md_content.is_empty() {
         let catalog = deps.catalog.fetch_models(
             deps.transport.as_ref(),
             cfg.provider,
@@ -191,7 +199,7 @@ pub fn validate_chat_request(deps: &AgentDeps<'_>, req: &ChatRequest) -> Result<
             .and_then(|m| m["input_modalities"].as_array())
             .map(|a| a.iter().filter_map(Value::as_str).collect())
             .unwrap_or_default();
-        if !inputs.contains(&"text") || (!req.image_data.is_empty() && !inputs.contains(&"image")) {
+        if !inputs.contains(&"text") || (has_image && !inputs.contains(&"image")) {
             return Err(CoreError::Validation(
                 "Choose a model that supports this attachment".into(),
             ));
@@ -754,6 +762,10 @@ pub fn process_message_stream(
     emit: &mut dyn FnMut(String),
 ) -> Result<()> {
     let cfg = validate_chat_request(deps, &req)?;
+    let image_data = match req.image_id {
+        Some(id) => image::data_url(deps.image_dir, id)?,
+        None => req.image_data,
+    };
     let scheduled = false;
     let mut loaded_skill_versions: HashMap<String, i64> = HashMap::new();
     let mut budget = TurnBudget::default();
@@ -819,14 +831,17 @@ pub fn process_message_stream(
         req.user_message.clone()
     };
 
-    if !req.image_data.is_empty() {
-        messages.push(json!({
+    if !image_data.is_empty() {
+        let mut message = json!({
             "role": "user",
             "content": [
                 { "type": "text", "text": effective_message },
-                { "type": "image_url", "image_url": { "url": req.image_data } },
+                { "type": "image_url", "image_url": {} },
             ]
-        }));
+        });
+        // Move the multi-megabyte string instead of serializing it into another copy.
+        message["content"][1]["image_url"]["url"] = Value::String(image_data);
+        messages.push(message);
     } else {
         messages.push(json!({ "role": "user", "content": effective_message }));
     }

@@ -1,6 +1,6 @@
 package com.ayaf.personalassistant.ui.chat
 
-import android.graphics.BitmapFactory
+import android.graphics.Bitmap
 import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -193,22 +193,15 @@ fun ChatBubbleView(msg: ChatBubble) {
                 .padding(14.dp)
         ) {
             Column {
-                if (msg.imagePath != null) {
-                    val bitmap = imagePreview(msg.imagePath, 300)
-                    if (bitmap != null) {
-                        Image(
-                            bitmap = bitmap.asImageBitmap(),
-                            contentDescription = "Attached image",
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 200.dp)
-                                .clip(RoundedCornerShape(12.dp)),
-                            contentScale = ContentScale.FillWidth
-                        )
-                        if (displayText.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                        }
-                    }
+                msg.imagePreview?.let { bitmap ->
+                    Image(
+                        bitmap = bitmap.asImageBitmap(),
+                        contentDescription = "Attached image",
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 200.dp)
+                            .clip(RoundedCornerShape(12.dp)),
+                        contentScale = ContentScale.Fit
+                    )
+                    if (displayText.isNotBlank()) Spacer(Modifier.height(8.dp))
                 }
                 if (displayText.isNotBlank()) {
                     Text(
@@ -221,21 +214,6 @@ fun ChatBubbleView(msg: ChatBubble) {
         }
     }
 }
-
-@Composable
-private fun imagePreview(path: String, size: Int): android.graphics.Bitmap? =
-    androidx.compose.runtime.key(path, size) {
-        androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null) {
-            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeFile(path, options)
-                val longest = maxOf(options.outWidth, options.outHeight)
-                while (longest / options.inSampleSize > size * 2) options.inSampleSize *= 2
-                options.inJustDecodeBounds = false
-                BitmapFactory.decodeFile(path, options)
-            }
-        }.value
-    }
 
 @Composable
 fun LoadingBubble() {
@@ -289,7 +267,7 @@ fun ChatInputBar(
     enabled: Boolean,
     isLoading: Boolean = false,
     onStop: () -> Unit = {},
-    imagePath: String? = null,
+    imagePreview: Bitmap? = null,
     checkingAttachment: Boolean = false,
     onPickAttachment: () -> Unit = {},
     onClearImage: () -> Unit = {},
@@ -304,37 +282,28 @@ fun ChatInputBar(
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        if (imagePath != null) {
-            val bitmap = imagePreview(imagePath, 80)
-            if (bitmap != null) {
-                Box(
-                    modifier = Modifier
-                        .padding(bottom = 8.dp)
-                        .size(80.dp)
-                        .clip(RoundedCornerShape(12.dp))
+        imagePreview?.let { bitmap ->
+            Box(
+                Modifier.padding(bottom = 8.dp).size(88.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                Image(
+                    bitmap = bitmap.asImageBitmap(),
+                    contentDescription = "Selected image",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Fit
+                )
+                IconButton(
+                    onClick = onClearImage,
+                    modifier = Modifier.align(Alignment.TopEnd).size(40.dp)
                 ) {
-                    Image(
-                        bitmap = bitmap.asImageBitmap(),
-                        contentDescription = "Selected image",
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop
+                    Icon(
+                        Icons.Default.Close,
+                        contentDescription = "Remove image",
+                        modifier = Modifier.size(26.dp).background(MaterialTheme.colorScheme.surface, CircleShape)
+                            .padding(4.dp)
                     )
-                    IconButton(
-                        onClick = onClearImage,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .size(24.dp)
-                            .background(
-                                MaterialTheme.colorScheme.surface,
-                                RoundedCornerShape(12.dp)
-                            )
-                    ) {
-                        Icon(
-                            Icons.Default.Close,
-                            contentDescription = "Remove image",
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
                 }
             }
         }

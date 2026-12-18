@@ -50,6 +50,8 @@ adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb shell am instrument -w com.ayaf.personalassistant.probe.test/com.ayaf.personalassistant.MemoryProbe
 adb shell am instrument -w -e goals true com.ayaf.personalassistant.probe.test/com.ayaf.personalassistant.MemoryProbe
 adb shell am instrument -w -e transcription true com.ayaf.personalassistant.probe.test/com.ayaf.personalassistant.MemoryProbe
+# On an unlocked Android 10+ device, grant notifications to the probe first on Android 13+.
+adb shell am instrument -w -e attachments true com.ayaf.personalassistant.probe.test/com.ayaf.personalassistant.MemoryProbe
 ```
 
 Look for `PASS` and instrumentation code `-1`. Inspect any `failure` result. The probe and normal builds reuse the same APK output path. Rebuild **without** `-PisolatedProbe` before installing a normal debug update. Never uninstall the main app as a test setup step.

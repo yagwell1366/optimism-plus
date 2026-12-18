@@ -21,6 +21,7 @@ There is no project-operated account service. Providers control their own pricin
 ## What is stored
 
 - The [SQLite workspace](memory-library-design.md) lives in app-private `noBackupFilesDir/assistant/`. Chat and voice share sessions. Memories, summaries, notes and goals have separate lifecycles. Deleting a conversation may leave facts saved from it.
+- Android prepares a small preview locally. Sending an image shares the original file, including any embedded metadata, with the chosen provider. The app removes its private temporary copy when you remove the image or the request finishes. If the process stops unexpectedly, it clears the copy the next time the assistant starts. The chat database stores text only.
 - API keys and preferences use app-private Android `SharedPreferences`. Masking the settings field protects against casual viewing. The app does not add a separate encryption layer for keys or databases. Treat debug builds, raw logs and device backups as sensitive.
 - Android automatic backup is disabled. Clearing storage or uninstalling erases the local workspace. Revoke exposed keys with the provider.
 - The [network policy](../android/app/src/main/res/xml/network_security_config.xml) allows cleartext HTTP only on `localhost` and `127.0.0.1`. Provider bases should contain no credentials, query parameters or fragments. If you leave the custom check-in or embedding key blank, the app can send the corresponding saved provider key to your chosen endpoint. Set a dedicated key for a different host.

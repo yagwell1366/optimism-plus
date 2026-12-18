@@ -7,6 +7,7 @@ import com.ayaf.personalassistant.network.ProviderKey
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
@@ -30,11 +31,34 @@ object DeviceAssistant {
     private val prefs get() = app.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
     private val started = AtomicBoolean(false)
 
+    // This process owns the outbox. Discard interrupted sends on first access,
+    // before a new selection can be written. Never touch the user's original.
+    private val assistantDir by lazy {
+        app.noBackupFilesDir.resolve("assistant").apply {
+            mkdirs()
+            // Older builds left temporary picker copies behind after crashes.
+            val legacy = Regex("""chat_-?[0-9]+[.](jpg|png|webp|gif)""")
+            app.cacheDir.listFiles()?.forEach { file ->
+                if (legacy.matches(file.name) && file.isFile) file.delete()
+            }
+            resolve("outbox").listFiles()?.forEach { file ->
+                if (file.isFile && runCatching { UUID.fromString(file.name) }.isSuccess) file.delete()
+            }
+        }
+    }
+
+    internal fun newChatImage(): File {
+        val dir = assistantDir.resolve("outbox")
+        if (!dir.isDirectory && !dir.mkdirs() && !dir.isDirectory) throw IOException()
+        return dir.resolve(UUID.randomUUID().toString()).also {
+            if (!it.createNewFile()) throw IOException()
+        }
+    }
+
     private fun ensureStarted() {
         if (started.get()) return
         synchronized(this) {
             if (started.get()) return
-            val assistantDir = app.noBackupFilesDir.resolve("assistant").apply { mkdirs() }
             val potionDir = ensurePotionAssets(assistantDir.resolve("potion"))
             NativeAssistantBridge.nativeStart(
                 assistantDir.absolutePath,

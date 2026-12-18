@@ -15,10 +15,12 @@ class MemoryProbe : Instrumentation() {
     private var testAsrModel: String? = null
     private var testTranscription = false
     private var testGoals = false
+    private var testAttachments = false
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         testAsrModel = arguments?.getString("test_asr")
+        testAttachments = arguments?.getString("attachments") == "true"
         testGoals = arguments?.getString("goals") == "true"
         testTranscription = arguments?.getString("transcription") == "true"
         start()
@@ -28,6 +30,11 @@ class MemoryProbe : Instrumentation() {
         val results = Bundle()
         try {
             check(targetContext.packageName.endsWith(".probe"))
+            if (testAttachments) {
+                results.putString("attachments", probeAttachments())
+                finish(-1, results)
+                return
+            }
             if (testGoals) {
                 DeviceAssistant.attach(targetContext.applicationContext as android.app.Application)
                 val goal = DeviceAssistant.request("POST", "/goals", """{"title":"Offline test"}""").getString("id")

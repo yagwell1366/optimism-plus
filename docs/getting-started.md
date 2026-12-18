@@ -87,7 +87,7 @@ A failed request can fall back to local speech. The remote provider may already 
 | Gradle cannot find Sherpa, Potion or a model | Run both preparation scripts from **android/**. For a voice checksum error, remove only the cache file named in the error and rerun. Never bypass a checksum. |
 | Gradle cannot find Cargo or clang | Check `cargo --version` inside each crate and the NDK revision. Stop Gradle via the wrapper's `--stop` option after changing the environment and restart Android Studio. |
 | No models appear | Verify the API base, key and catalog access. OpenAI-compatible providers allow a manual model ID. OpenRouter lists language models only. |
-| An attachment is refused | The model must advertise input support. Text and Markdown must be UTF-8, up to 128 KiB. Vision models also accept JPEG, PNG, WebP or GIF up to 8 MiB. Unknown capabilities block attachments. |
+| An attachment is refused | The model must advertise input support. Text and Markdown must be UTF-8, up to 128 KiB. Vision models also accept JPEG, PNG, WebP or GIF up to 8 MiB and 128 megapixels, with at most 32,768 pixels per side. Unknown capabilities block attachments. |
 | A reminder arrives late | Check **Memory → Proactive check-ins**, notification access, the goal's status and Android battery restrictions. Explicit times bypass quiet hours but Android may delay delivery. |
 | Wake detection misses a phrase | Check microphone access, try a distinct English phrase and test again. Recognition depends on noise and pronunciation. |
 
