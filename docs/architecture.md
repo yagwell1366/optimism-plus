@@ -40,7 +40,7 @@ The endpoint can be a remote API or a compatible model server you run on the pho
 
 ## Image attachments
 
-Android checks the model's input types and decodes one [bounded preview](../android/app/src/main/java/com/ayaf/personalassistant/ui/chat/ImagePreview.kt) off the UI thread. The chat request passes only a random image ID across JNI. After checking model capabilities, [the Rust encoder](../android/assistant-core/src/agent/image.rs) reads the corresponding private file and streams its bytes into a base64 data URL. The selected image stays available for tool calls during that turn.
+Android checks the model's input types and decodes [bounded previews](../android/app/src/main/java/com/ayaf/personalassistant/ui/chat/ImagePreview.kt) one at a time off the UI thread. Only the list of random image IDs crosses JNI for photos. After checking model capabilities and size limits, [the Rust encoder](../android/assistant-core/src/agent/image.rs) builds one image part per file in selection order. It adds a text part only when the user supplies a caption or document. The images stay available for tool calls during that turn.
 
 ## Follow a voice turn
 

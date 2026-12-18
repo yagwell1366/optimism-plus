@@ -923,7 +923,7 @@ mod tests {
         // A local attachment must pass the same model check before any file is opened.
         let blocked = json!({
             "provider": "openrouter", "model": "chat", "api_key": "k1",
-            "image_id": uuid::Uuid::new_v4(),
+            "image_ids": [uuid::Uuid::new_v4(), uuid::Uuid::new_v4()],
         });
         let err = rt
             .request("POST", "/v2/chat", &blocked.to_string())

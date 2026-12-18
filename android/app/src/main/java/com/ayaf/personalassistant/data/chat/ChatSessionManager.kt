@@ -82,7 +82,7 @@ object ChatSessionManager {
         messages.forEach { msg ->
             arr.put(JSONObject().apply {
                 put("role", msg.role)
-                put("content", msg.content)
+                put("content", msg.historyContent)
             })
         }
         val body = JSONObject().apply { put("messages", arr) }

@@ -5,22 +5,57 @@ use std::io::{self, Read, Write};
 use std::path::Path;
 
 use base64::{engine::general_purpose::STANDARD, write::EncoderWriter};
+use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::error::{CoreError, Result};
 
+pub(super) const MAX_IMAGES: usize = 8;
+const MAX_TOTAL_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_BYTES: u64 = 8 * 1024 * 1024;
 
 fn unavailable(_: io::Error) -> CoreError {
     CoreError::Validation("Image unavailable. Please attach it again.".into())
 }
 
-pub(super) fn data_url(dir: &Path, id: Uuid) -> Result<String> {
+pub(super) fn load(dir: &Path, ids: &[Uuid]) -> Result<Vec<String>> {
+    if ids.len() > MAX_IMAGES {
+        return Err(CoreError::Validation("Choose up to 8 images.".into()));
+    }
+    let mut remaining = MAX_TOTAL_BYTES;
+    ids.iter()
+        .map(|&id| data_url(dir, id, &mut remaining))
+        .collect()
+}
+
+/// Image-only turns have no text part. Move each URL into the payload without cloning it.
+pub(super) fn user_message(text: String, images: Vec<String>) -> Value {
+    if images.is_empty() {
+        return json!({ "role": "user", "content": text });
+    }
+    let mut parts = Vec::with_capacity(images.len() + 1);
+    if !text.trim().is_empty() {
+        parts.push(json!({ "type": "text", "text": text }));
+    }
+    for url in images {
+        let mut part = json!({ "type": "image_url", "image_url": {} });
+        part["image_url"]["url"] = Value::String(url);
+        parts.push(part);
+    }
+    let mut message = json!({ "role": "user" });
+    message["content"] = Value::Array(parts);
+    message
+}
+
+fn data_url(dir: &Path, id: Uuid, budget: &mut u64) -> Result<String> {
     let path = dir.join(id.to_string());
     let meta = path.symlink_metadata().map_err(unavailable)?;
     if !meta.is_file() || !(12..=MAX_BYTES).contains(&meta.len()) {
         return Err(CoreError::Validation("Choose an image up to 8 MiB.".into()));
     }
+    *budget = budget
+        .checked_sub(meta.len())
+        .ok_or_else(|| CoreError::Validation("Choose images up to 32 MiB in total.".into()))?;
     let mut file = File::open(path).map_err(unavailable)?;
     let mut header = [0; 12];
     file.read_exact(&mut header).map_err(unavailable)?;
@@ -58,6 +93,38 @@ mod tests {
     use base64::Engine;
 
     #[test]
+    fn optional_caption_and_ordered_images() {
+        for text in ["", "  "] {
+            let parts = user_message(text.into(), vec!["a".into(), "b".into()]);
+            assert_eq!(
+                parts["content"],
+                json!([
+                    {"type": "image_url", "image_url": {"url": "a"}},
+                    {"type": "image_url", "image_url": {"url": "b"}}
+                ])
+            );
+        }
+        let one = user_message(String::new(), vec!["photo".into()]);
+        assert_eq!(one["content"].as_array().unwrap().len(), 1);
+        assert_eq!(one["content"][0]["type"], "image_url");
+        let captioned = user_message("Compare".into(), vec!["a".into(), "b".into()]);
+        assert_eq!(captioned["content"][0]["text"], "Compare");
+        assert_eq!(captioned["content"][2]["image_url"]["url"], "b");
+        assert_eq!(user_message("plain".into(), vec![])["content"], "plain");
+    }
+
+    #[test]
+    fn batch_limits_apply_before_allocating_the_next_image() {
+        let dir = tempfile::tempdir().unwrap();
+        let id = Uuid::new_v4();
+        std::fs::write(dir.path().join(id.to_string()), b"RIFF0000WEBP").unwrap();
+        assert!(load(dir.path(), &[id; MAX_IMAGES + 1]).is_err());
+        let mut budget = 23;
+        assert!(data_url(dir.path(), id, &mut budget).is_ok());
+        assert!(data_url(dir.path(), id, &mut budget).is_err());
+    }
+
+    #[test]
     fn encodes_original_bytes_across_buffer_and_padding_boundaries() {
         let dir = tempfile::tempdir().unwrap();
         let id = Uuid::new_v4();
@@ -74,7 +141,7 @@ mod tests {
             let mut image = header.to_vec();
             image.resize(65535 + index, 0xff);
             std::fs::write(&path, &image).unwrap();
-            let url = data_url(dir.path(), id).unwrap();
+            let url = load(dir.path(), &[id]).unwrap().remove(0);
             let (prefix, data) = url.split_once(',').unwrap();
             assert_eq!(format!("data:image/{mime};base64"), prefix);
             assert_eq!(STANDARD.decode(data).unwrap(), image);
@@ -86,11 +153,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let id = Uuid::new_v4();
         let path = dir.path().join(id.to_string());
-        assert!(data_url(dir.path(), id).is_err());
+        assert!(load(dir.path(), &[id]).is_err());
         std::fs::write(&path, b"GIF89a").unwrap();
-        assert!(data_url(dir.path(), id).is_err());
+        assert!(load(dir.path(), &[id]).is_err());
         std::fs::write(&path, b"RIFF0000WAVE").unwrap();
-        assert!(data_url(dir.path(), id).is_err());
+        assert!(load(dir.path(), &[id]).is_err());
         std::fs::write(&path, b"RIFF0000WEBP").unwrap();
         File::options()
             .write(true)
@@ -98,7 +165,7 @@ mod tests {
             .unwrap()
             .set_len(MAX_BYTES + 1)
             .unwrap();
-        assert!(data_url(dir.path(), id).is_err());
+        assert!(load(dir.path(), &[id]).is_err());
         let err = serde_json::from_str::<super::super::ChatRequest>(
             r#"{"provider":"openai","image_id":"../memories.db"}"#,
         );

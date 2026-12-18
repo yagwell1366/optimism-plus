@@ -39,6 +39,12 @@ class AttachmentsTest {
         assertTrue(out.size() < bytes.size)
     }
 
+    @Test fun combinedImageBudget() {
+        checkImageBatch(8, 32L * 1024 * 1024)
+        assertThrows(IllegalArgumentException::class.java) { checkImageBatch(9, 100) }
+        assertThrows(IllegalArgumentException::class.java) { checkImageBatch(5, 32L * 1024 * 1024 + 1) }
+    }
+
     @Test fun modelMustAdvertiseBothTextAndImages() {
         val model = ProviderModel("model", "Model", supportsText = true, supportsImages = false)
         assertEquals(listOf("text/plain", "text/markdown"), model.attachmentTypes())

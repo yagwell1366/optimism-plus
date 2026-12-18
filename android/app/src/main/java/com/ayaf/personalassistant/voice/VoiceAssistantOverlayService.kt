@@ -818,7 +818,6 @@ class VoiceAssistantOverlayService : Service() {
                         activeKey,
                         conversationHistory.toList(),
                         model,
-                        null,
                         onChunk = { chunk ->
                             if (gen == activeGeneration) {
                                 if (streamingTextBuffer.isEmpty()) updateStatus("Speaking...")

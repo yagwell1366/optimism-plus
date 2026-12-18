@@ -66,6 +66,8 @@ pub struct ChatRequest {
     #[serde(default)]
     pub image_id: Option<uuid::Uuid>,
     #[serde(default)]
+    pub image_ids: Vec<uuid::Uuid>,
+    #[serde(default)]
     pub perception: String,
     #[serde(default)]
     pub md_content: String,
@@ -169,8 +171,10 @@ fn image_data_re() -> &'static Regex {
 
 pub fn validate_chat_request(deps: &AgentDeps<'_>, req: &ChatRequest) -> Result<LlmConfig> {
     let cfg = LlmConfig::resolve(&req.provider, &req.device_base, &req.model, &req.api_key)?;
-    if req.image_data.len() > MAX_IMAGE_DATA_LEN
-        || (req.image_id.is_some() && !req.image_data.is_empty())
+    if req.image_ids.len() > image::MAX_IMAGES
+        || (req.image_id.is_some() && !req.image_ids.is_empty())
+        || req.image_data.len() > MAX_IMAGE_DATA_LEN
+        || ((req.image_id.is_some() || !req.image_ids.is_empty()) && !req.image_data.is_empty())
         || !image_data_re().is_match(&req.image_data)
     {
         return Err(CoreError::Validation("Invalid image attachment".into()));
@@ -180,7 +184,8 @@ pub fn validate_chat_request(deps: &AgentDeps<'_>, req: &ChatRequest) -> Result<
             "Choose a UTF-8 text file up to 128 KiB".into(),
         ));
     }
-    let has_image = req.image_id.is_some() || !req.image_data.is_empty();
+    let has_image =
+        req.image_id.is_some() || !req.image_ids.is_empty() || !req.image_data.is_empty();
     if has_image || !req.md_content.is_empty() {
         let catalog = deps.catalog.fetch_models(
             deps.transport.as_ref(),
@@ -762,9 +767,12 @@ pub fn process_message_stream(
     emit: &mut dyn FnMut(String),
 ) -> Result<()> {
     let cfg = validate_chat_request(deps, &req)?;
-    let image_data = match req.image_id {
-        Some(id) => image::data_url(deps.image_dir, id)?,
-        None => req.image_data,
+    let mut image_ids = req.image_ids;
+    image_ids.extend(req.image_id);
+    let images = if req.image_data.is_empty() {
+        image::load(deps.image_dir, &image_ids)?
+    } else {
+        vec![req.image_data]
     };
     let scheduled = false;
     let mut loaded_skill_versions: HashMap<String, i64> = HashMap::new();
@@ -831,20 +839,7 @@ pub fn process_message_stream(
         req.user_message.clone()
     };
 
-    if !image_data.is_empty() {
-        let mut message = json!({
-            "role": "user",
-            "content": [
-                { "type": "text", "text": effective_message },
-                { "type": "image_url", "image_url": {} },
-            ]
-        });
-        // Move the multi-megabyte string instead of serializing it into another copy.
-        message["content"][1]["image_url"]["url"] = Value::String(image_data);
-        messages.push(message);
-    } else {
-        messages.push(json!({ "role": "user", "content": effective_message }));
-    }
+    messages.push(image::user_message(effective_message, images));
 
     if !dynamic_prompt.is_empty() {
         messages.push(json!({ "role": "system", "content": dynamic_prompt }));

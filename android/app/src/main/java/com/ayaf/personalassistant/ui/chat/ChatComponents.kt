@@ -18,6 +18,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.style.TextAlign
@@ -148,6 +149,9 @@ fun NextWakeBadge(seconds: Int) {
     }
 }
 
+private fun imageLabel(label: String, index: Int, count: Int) =
+    if (count == 1) label else "$label ${index + 1} of $count"
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ChatBubbleView(msg: ChatBubble) {
@@ -186,21 +190,35 @@ fun ChatBubbleView(msg: ChatBubble) {
                 .combinedClickable(
                     onClick = {},
                     onLongClick = {
-                        clipboardManager.setText(AnnotatedString(msg.content))
-                        showCopiedToast = true
+                        if (msg.content.isNotBlank()) {
+                            clipboardManager.setText(AnnotatedString(msg.content))
+                            showCopiedToast = true
+                        }
                     }
                 )
                 .padding(14.dp)
         ) {
             Column {
-                msg.imagePreview?.let { bitmap ->
-                    Image(
-                        bitmap = bitmap.asImageBitmap(),
-                        contentDescription = "Attached image",
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 200.dp)
-                            .clip(RoundedCornerShape(12.dp)),
-                        contentScale = ContentScale.Fit
-                    )
+                val previews = msg.imagePreviews
+                if (previews.isNotEmpty()) {
+                    val columns = minOf(previews.size, 3)
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        previews.chunked(columns).forEachIndexed { row, group ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                group.forEachIndexed { col, bitmap ->
+                                    Image(
+                                        bitmap = bitmap.asImageBitmap(),
+                                        contentDescription = imageLabel("Attached image", row * columns + col, previews.size),
+                                        modifier = (if (columns == 1) Modifier.fillMaxWidth().heightIn(max = 200.dp)
+                                            else Modifier.weight(1f).aspectRatio(1f))
+                                            .clip(RoundedCornerShape(10.dp)),
+                                        contentScale = ContentScale.Fit
+                                    )
+                                }
+                                repeat(columns - group.size) { Spacer(Modifier.weight(1f)) }
+                            }
+                        }
+                    }
                     if (displayText.isNotBlank()) Spacer(Modifier.height(8.dp))
                 }
                 if (displayText.isNotBlank()) {
@@ -267,10 +285,10 @@ fun ChatInputBar(
     enabled: Boolean,
     isLoading: Boolean = false,
     onStop: () -> Unit = {},
-    imagePreview: Bitmap? = null,
+    imagePreviews: List<Bitmap> = emptyList(),
     checkingAttachment: Boolean = false,
     onPickAttachment: () -> Unit = {},
-    onClearImage: () -> Unit = {},
+    onClearImage: (Int) -> Unit = {},
     mdFileName: String? = null,
     onClearMdFile: () -> Unit = {},
     isRecording: Boolean = false,
@@ -282,28 +300,36 @@ fun ChatInputBar(
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        imagePreview?.let { bitmap ->
-            Box(
-                Modifier.padding(bottom = 8.dp).size(88.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-            ) {
-                Image(
-                    bitmap = bitmap.asImageBitmap(),
-                    contentDescription = "Selected image",
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Fit
-                )
-                IconButton(
-                    onClick = onClearImage,
-                    modifier = Modifier.align(Alignment.TopEnd).size(40.dp)
-                ) {
-                    Icon(
-                        Icons.Default.Close,
-                        contentDescription = "Remove image",
-                        modifier = Modifier.size(26.dp).background(MaterialTheme.colorScheme.surface, CircleShape)
-                            .padding(4.dp)
-                    )
+        if (imagePreviews.isNotEmpty()) {
+            val scroll = rememberScrollState()
+            LaunchedEffect(scroll.maxValue) {
+                if (scroll.maxValue != Int.MAX_VALUE) scroll.scrollTo(scroll.maxValue)
+            }
+            Row(Modifier.horizontalScroll(scroll).padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                imagePreviews.forEachIndexed { index, bitmap ->
+                    Box(
+                        Modifier.size(88.dp).clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                    ) {
+                        Image(
+                            bitmap = bitmap.asImageBitmap(),
+                            contentDescription = imageLabel("Selected image", index, imagePreviews.size),
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Fit
+                        )
+                        IconButton(
+                            onClick = { onClearImage(index) },
+                            modifier = Modifier.align(Alignment.TopEnd).size(40.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = imageLabel("Remove image", index, imagePreviews.size),
+                                modifier = Modifier.size(26.dp).background(MaterialTheme.colorScheme.surface, CircleShape)
+                                    .padding(4.dp)
+                            )
+                        }
+                    }
                 }
             }
         }

@@ -250,7 +250,7 @@ object AssistantClient {
         toolResults: String = "",
         model: String,
         assistantMessage: String = "",
-        imageId: String? = null,
+        imageIds: List<String> = emptyList(),
         perception: String = "",
         mdContent: String = "",
         mdName: String = "",
@@ -274,7 +274,7 @@ object AssistantClient {
                 put("tool_results", toolResults)
                 put("model", model)
                 put("assistant_message", assistantMessage)
-                imageId?.let { put("image_id", it) }
+                if (imageIds.isNotEmpty()) put("image_ids", JSONArray(imageIds))
                 put("perception", perception)
                 put("md_content", mdContent)
                 put("md_name", mdName)
@@ -303,7 +303,7 @@ object AssistantClient {
         toolResults: String = "",
         model: String,
         assistantMessage: String = "",
-        imageId: String? = null,
+        imageIds: List<String> = emptyList(),
         perception: String = "",
         mdContent: String = "",
         mdName: String = "",
@@ -326,7 +326,7 @@ object AssistantClient {
             put("tool_results", toolResults)
             put("model", model)
             put("assistant_message", assistantMessage)
-            imageId?.let { put("image_id", it) }
+            if (imageIds.isNotEmpty()) put("image_ids", JSONArray(imageIds))
             put("perception", perception)
             put("md_content", mdContent)
             put("md_name", mdName)

@@ -19,8 +19,18 @@ internal fun ProviderModel.attachmentTypes(): List<String> = when {
     else -> textTypes
 }
 
+internal const val MAX_IMAGES = 8
+internal const val MAX_IMAGE_BATCH_BYTES = 32L * 1024 * 1024
+
+internal fun checkImageBatch(count: Int, bytes: Long) {
+    require(count <= MAX_IMAGES) { "Choose up to $MAX_IMAGES images per message." }
+    require(bytes <= MAX_IMAGE_BATCH_BYTES) { "Choose images up to 32 MiB in total." }
+}
+
 internal sealed interface Attachment {
-    class Image(val file: File, val preview: Bitmap) : Attachment
+    class Image(val file: File, val preview: Bitmap) : Attachment {
+        val bytes = file.length()
+    }
     data class Document(val name: String, val text: String) : Attachment
 }
 

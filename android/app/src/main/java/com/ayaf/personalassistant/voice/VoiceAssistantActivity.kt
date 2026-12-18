@@ -280,8 +280,7 @@ fun VoiceAssistantScreen(
                                                                     transcribed,
                                                                     activeKey,
                                                                     listOf(ChatMessage("user", transcribed)),
-                                                                    model,
-                                                                    null
+                                                                    model
                                                                 )
                                                             } catch (e: Exception) {
                                                                 "Error: ${e.message ?: "Something went wrong"}"

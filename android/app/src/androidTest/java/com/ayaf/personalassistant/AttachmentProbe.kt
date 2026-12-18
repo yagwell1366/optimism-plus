@@ -2,6 +2,7 @@ package com.ayaf.personalassistant
 
 import android.app.Activity
 import android.app.Instrumentation
+import android.content.ClipData
 import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Bitmap
@@ -23,6 +24,7 @@ import java.net.ServerSocket
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
+import org.json.JSONObject
 import okio.buffer
 import okio.source
 
@@ -68,9 +70,10 @@ private fun Instrumentation.click(label: String) {
     error("$label stayed disabled")
 }
 
-private fun ServerSocket.serveVision(jpeg: ByteArray) {
+private fun ServerSocket.serveVision(jpeg: ByteArray, png: ByteArray) {
     soTimeout = 30_000
-    for (route in listOf("GET /v1/models", "POST /v1/chat/completions")) {
+    val chat = "POST /v1/chat/completions"
+    for ((index, route) in listOf("GET /v1/models", chat, chat).withIndex()) {
         accept().use { socket ->
             socket.soTimeout = 10_000
             val source = socket.source().buffer()
@@ -81,15 +84,21 @@ private fun ServerSocket.serveVision(jpeg: ByteArray) {
                 "application/json" to """{"data":[{"id":"vision","input_modalities":["text","image"]}]}"""
             } else {
                 val len = headers.getValue("content-length").toLong()
-                check(len in jpeg.size.toLong()..13_000_000L)
-                val request = source.readUtf8(len)
-                val prefix = "data:image/jpeg;base64,"
-                val offset = request.indexOf(prefix)
-                check(offset >= 0)
-                val expected = Base64.encodeToString(jpeg, Base64.NO_WRAP)
-                check(request.regionMatches(offset + prefix.length, expected, 0, expected.length))
-                check(request[offset + prefix.length + expected.length] == '"')
-                "text/event-stream" to "data: {\"choices\":[{\"delta\":{\"content\":\"Received photo\"}}]}\n\ndata: [DONE]\n\n"
+                check(len in 1L..13_000_000L)
+                val messages = JSONObject(source.readUtf8(len)).getJSONArray("messages")
+                val turn = (messages.length() - 1 downTo 0).map { messages.getJSONObject(it) }
+                    .first { it.getString("role") == "user" }
+                val parts = turn.getJSONArray("content")
+                val expected = if (index == 1) listOf("png" to png, "jpeg" to jpeg) else listOf("png" to png)
+                check(parts.length() == expected.size) { "Unexpected text or missing image" }
+                expected.forEachIndexed { i, (format, bytes) ->
+                    val part = parts.getJSONObject(i)
+                    check(part.getString("type") == "image_url")
+                    val url = part.getJSONObject("image_url").getString("url")
+                    check(url == "data:image/$format;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP))
+                }
+                val reply = if (index == 1) "Received pair" else "Received single"
+                "text/event-stream" to "data: {\"choices\":[{\"delta\":{\"content\":\"$reply\"}}]}\n\ndata: [DONE]\n\n"
             }
             val response = "HTTP/1.1 200 OK\r\nContent-Type: $mime\r\n" +
                 "Connection: close\r\nContent-Length: ${body.length}\r\n\r\n$body"
@@ -130,41 +139,65 @@ internal fun Instrumentation.probeAttachments(): String {
     val before = prefs.all
     val previous = ChatSessionManager.getActiveSessionId(targetContext)
     var testSession: String? = null
-    val uri = checkNotNull(resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
-        put(MediaStore.Images.Media.DISPLAY_NAME, "probe.jpg")
-        put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-        put(MediaStore.Images.Media.IS_PENDING, 1)
-    }))
+    val png = ByteArrayOutputStream().also { small.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+    val created = mutableListOf<android.net.Uri>()
+    fun stage(format: String, bytes: ByteArray) {
+        val uri = checkNotNull(resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, "probe.$format")
+            put(MediaStore.Images.Media.MIME_TYPE, "image/$format")
+            put(MediaStore.Images.Media.IS_PENDING, 1)
+        }))
+        created.add(uri)
+        checkNotNull(resolver.openOutputStream(uri)).use { it.write(bytes) }
+    }
+    var pickCount = 0
     val picker = object : Instrumentation.ActivityMonitor() {
         override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
             if (intent.action != Intent.ACTION_OPEN_DOCUMENT) return null
+            check(intent.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false))
             check("image/jpeg" in intent.getStringArrayExtra(Intent.EXTRA_MIME_TYPES).orEmpty())
-            return Instrumentation.ActivityResult(Activity.RESULT_OK, Intent().setData(uri))
+            val result = when (++pickCount) {
+                1 -> Intent().apply {
+                    clipData = ClipData.newRawUri("first", created[0]).apply {
+                        addItem(ClipData.Item(created[1]))
+                    }
+                }
+                2 -> Intent().setData(created[0])
+                else -> Intent().setData(created[1])
+            }
+            return Instrumentation.ActivityResult(Activity.RESULT_OK, result)
         }
     }
     try {
         testSession = checkNotNull(ChatSessionManager.createNewSession(targetContext)).id
-        checkNotNull(resolver.openOutputStream(uri)).use { it.write(jpeg) }
+        stage("jpeg", jpeg)
+        stage("png", png)
         addMonitor(picker)
         ServerSocket(0, 2, InetAddress.getByName("127.0.0.1")).use { server ->
             prefs.edit().putString("chat_provider", "openai").remove("openai_key")
                 .putString("openai_base", "http://127.0.0.1:${server.localPort}/v1")
                 .putString("openai_model", "vision").putBoolean("memory_proactive", false).apply()
-            val task = FutureTask { server.serveVision(jpeg) }
+            val task = FutureTask { server.serveVision(jpeg, png) }
             thread(isDaemon = true) { task.run() }
             val activity = startActivitySync(Intent(targetContext, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             try {
                 click("Attach")
+                find("Selected image 2 of 2")
+                click("Remove image 1 of 2")
                 find("Selected image")
-                click("Remove image")
-                waitForIdleSync()
+                check(outbox.listFiles()?.size == 1)
+                click("Attach")
+                find("Selected image 2 of 2")
+                click("Send")
+                find("Received pair")
+                find("Attached image 2 of 2")
                 check(outbox.listFiles()?.isEmpty() == true)
                 click("Attach")
                 find("Selected image")
                 click("Send")
                 task.get(15, TimeUnit.SECONDS)
-                find("Received photo")
+                find("Received single")
                 find("Attached image")
                 check(outbox.listFiles()?.isEmpty() == true)
             } finally {
@@ -173,7 +206,7 @@ internal fun Instrumentation.probeAttachments(): String {
         }
     } finally {
         removeMonitor(picker)
-        resolver.delete(uri, null, null)
+        created.forEach { resolver.delete(it, null, null) }
         testSession?.let { ChatSessionManager.deleteSession(targetContext, it) }
         ChatSessionManager.setActiveSessionId(targetContext, previous)
         val editor = prefs.edit()
@@ -186,5 +219,5 @@ internal fun Instrumentation.probeAttachments(): String {
         }
         editor.apply()
     }
-    return "PASS ${jpeg.size} bytes, ${image.preview.width}x${image.preview.height} in ${took}ms, remove, reattach, send, cleanup"
+    return "PASS ${jpeg.size} bytes, ${image.preview.width}x${image.preview.height} in ${took}ms, multi-select, remove, append, captionless pair and single, cleanup"
 }
